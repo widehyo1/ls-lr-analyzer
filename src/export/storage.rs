@@ -88,9 +88,6 @@ fn write_cell(w: &mut impl Write, cell: &str) -> Result<()> {
 
 pub fn export(options: &Options) -> Result<()> {
     let output = options.output.as_ref().ok_or("Missing output path")?;
-    if output.try_exists()? {
-        return Err(format!("Output already exists: {}", output.display()).into());
-    }
     // Check the source before starting destination export. Database input uses
     // the same bounded transport and ordering contract as reports.
     let database_input = options.input_format == "parquet";
@@ -168,9 +165,9 @@ pub fn export(options: &Options) -> Result<()> {
     if !status.success() {
         return Err(format!("{} export failed: {status} {stderr}", binary.display()).into());
     }
-    // Both paths are on the same filesystem. Linking publishes the finished
-    // artifact atomically and refuses to overwrite a concurrently created file.
-    fs::hard_link(&database, output)?;
+    // Both paths are on the same filesystem. Renaming atomically replaces
+    // the destination only after the export succeeds.
+    fs::rename(&database, output)?;
     Ok(())
 }
 
@@ -209,7 +206,7 @@ fn export_parquet(
         batches.flush()?;
     }
     batches.joiner.finish()?;
-    fs::hard_link(stage.0.join("snapshot.parquet"), output)?;
+    fs::rename(stage.0.join("snapshot.parquet"), output)?;
     Ok(())
 }
 

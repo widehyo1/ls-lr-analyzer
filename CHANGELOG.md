@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8
+
+- Overwrite existing TSV, SQLite, and Parquet export output files by default.
+- Replace the destination atomically after a successful export, preserving existing output on failure.
+
 ## 0.1.7
 
 - Stream database/Parquet reads to disk and restore row-index order with bounded external sorting, removing whole-snapshot SQL sorting and CLI result materialization.

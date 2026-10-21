@@ -150,7 +150,7 @@ fn comparison_accepts_stdin_on_either_side() {
 }
 
 #[test]
-fn exports_stream_stdin_to_stdout_and_file_without_overwriting() {
+fn exports_stream_stdin_to_stdout_and_overwrites_file() {
     let tree = Tree::new();
     for (format, name) in [("ls", "after.txt"), ("find", "after.find")] {
         let path = fixture(name);
@@ -179,9 +179,13 @@ fn exports_stream_stdin_to_stdout_and_file_without_overwriting() {
             fs::read(tree.0.join(&destination)).unwrap(),
             expected.stdout
         );
-        let failed = tree.run(&args, Some(&data));
-        assert!(!failed.status.success());
-        assert!(String::from_utf8_lossy(&failed.stderr).contains("Output already exists"));
+        fs::write(tree.0.join(&destination), "old contents").unwrap();
+        let retry = tree.run(&args, Some(&data));
+        assert!(
+            retry.status.success(),
+            "{}",
+            String::from_utf8_lossy(&retry.stderr)
+        );
         assert_eq!(
             fs::read(tree.0.join(&destination)).unwrap(),
             expected.stdout

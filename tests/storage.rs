@@ -395,16 +395,18 @@ fn file_export_announces_start_and_success_without_polluting_stdout() {
                 .unwrap()
                 .starts_with(&format!("finished: export {format} -> "))
         );
+        let bytes = fs::read(&output).unwrap();
         let failed = Command::new(env!("CARGO_BIN_EXE_ls-lr-analyzer"))
             .args(["export", "--format", format, "--output"])
             .arg(&output)
-            .arg(&input)
+            .arg(dir.0.join("missing-input.txt"))
             .output()
             .unwrap();
         assert!(!failed.status.success());
         let messages = String::from_utf8_lossy(&failed.stderr);
         assert!(messages.starts_with("started:"));
         assert!(!messages.contains("finished:"));
+        assert_eq!(fs::read(&output).unwrap(), bytes);
     }
     let stdout_export = Command::new(env!("CARGO_BIN_EXE_ls-lr-analyzer"))
         .arg("export")
@@ -541,7 +543,16 @@ fn shuffled_parquet_to_sqlite_preserves_cells_reports_and_atomicity() {
         .unwrap();
     assert!(original.status.success() && converted.status.success());
     assert_eq!(original.stdout, converted.stdout);
+    fs::write(&sqlite, "old contents").unwrap();
+    let retry = export();
+    assert!(
+        retry.status.success(),
+        "{}",
+        String::from_utf8_lossy(&retry.stderr)
+    );
     let bytes = fs::read(&sqlite).unwrap();
+    assert_ne!(bytes, b"old contents");
+    fs::write(&parquet, "invalid parquet").unwrap();
     assert!(!export().status.success());
     assert_eq!(fs::read(&sqlite).unwrap(), bytes);
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
@@ -683,13 +694,23 @@ fn tsv_file_export_and_positional_marker_round_trip() {
         .output()
         .unwrap();
     assert!(out.status.success());
+    fs::write(&output, "old contents").unwrap();
     let retry = Command::new(env!("CARGO_BIN_EXE_ls-lr-analyzer"))
         .args(["export", "--output"])
         .arg(&output)
         .arg(&input)
         .output()
         .unwrap();
-    assert!(!retry.status.success());
+    assert!(
+        retry.status.success(),
+        "{}",
+        String::from_utf8_lossy(&retry.stderr)
+    );
+    assert!(retry.stdout.is_empty());
+    assert_eq!(
+        fs::read(&output).unwrap(),
+        fs::read(named_fixture("after.tsv")).unwrap()
+    );
 }
 
 #[test]
@@ -893,7 +914,7 @@ fn unavailable_tools_fail_without_leaving_artifacts() {
 }
 
 #[test]
-fn installed_clients_round_trip_metadata_and_refuse_overwrites() {
+fn installed_clients_round_trip_metadata_and_overwrite_outputs() {
     let dir = TestDir::new();
     let input = dir.0.join("input.txt");
     fs::write(&input, "/data:\ntotal 4\n-rw-r--r-- 1 u g 18446744073709551615 Oct 1 12:00 odd'\t\\한글\nlrwxrwxrwx 1 u g 6 Sep 28 2025 link -> target\ncrw-rw-rw- 1 root root 1,   3 Oct 1 12:00 null\n/data/empty:\ntotal 0\nls: permission denied\nbad input\n").unwrap();
@@ -971,16 +992,21 @@ fn installed_clients_round_trip_metadata_and_refuse_overwrites() {
                 .replace("\r\n", "\n"),
             "9,3\n42\n42\n"
         );
-        let bytes = fs::read(&output).unwrap();
+        fs::write(&output, "old contents").unwrap();
         let retry = Command::new(env!("CARGO_BIN_EXE_ls-lr-analyzer"))
+            .arg(binary_flag)
+            .arg(&executable)
             .args(["--format", format, "--output"])
             .arg(&output)
             .arg(&input)
             .output()
             .unwrap();
-        assert!(!retry.status.success());
-        assert!(String::from_utf8_lossy(&retry.stderr).contains("Output already exists"));
-        assert_eq!(fs::read(&output).unwrap(), bytes);
+        assert!(
+            retry.status.success(),
+            "{}",
+            String::from_utf8_lossy(&retry.stderr)
+        );
+        assert_ne!(fs::read(&output).unwrap(), b"old contents");
         assert_eq!(fs::read_dir(parent).unwrap().count(), 1);
     }
 }

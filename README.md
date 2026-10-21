@@ -200,7 +200,7 @@ including the earlier `--format tsv` export syntax.
 | `--include-merged` | Report: include container overlay merged views, excluded by default. |
 | `--format FORMAT` | Export: `tsv` (default), `sqlite`, or `parquet`. |
 | `--input-format FORMAT` | `ls` (default), `find`, `tsv`, `sqlite`, `duckdb`, or `parquet`; export accepts `ls`/`find`, plus `parquet` for SQLite output. |
-| `--output FILE` | Export destination; TSV defaults to stdout, other formats require a file. Must not already exist. |
+| `--output FILE` | Export destination; TSV defaults to stdout, other formats require a file. Existing files are overwritten after a successful export. |
 | `--sqlite3-bin PATH` | SQLite CLI executable; default: `sqlite3` found on `PATH`. |
 | `--duckdb-bin PATH` | DuckDB CLI executable for DuckDB and Parquet; default: `duckdb` found on `PATH`. |
 | `--source SOURCE` | `ls` (default), or `find` to read raw find snapshots from a file or stdin. |
@@ -253,6 +253,8 @@ a warning on stderr. `report --input-format tsv` decodes escaped cells and reads
 these rows without external tools.
 
 ## Database and Parquet exports
+
+Version 0.1.8 overwrites existing export output files after a successful export.
 
 Version 0.1.7 adds bounded database/Parquet reads and Parquet-to-SQLite export,
 including source row-count verification and fixed SQLite memory budgets.
@@ -389,7 +391,7 @@ cargo run --all-features -- export tests/fixtures/before.txt \
 `cargo test --all-features` compares capacity and comparison reports across the
 fixture formats, covering the main report option combinations. Tests also cover
 CLI defaults, invalid options, version/help, escaped metadata, explicit binary
-paths without `PATH`, missing tools, backend errors, and overwrite protection.
+paths without `PATH`, missing tools, backend errors, and overwriting existing output files.
 External-format tests skip when their binaries are absent; install both tools
 to exercise every backend.
 

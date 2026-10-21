@@ -74,9 +74,6 @@ pub fn export_tsv(reader: impl BufRead, w: &mut impl Write) -> Result<()> {
 }
 
 pub fn export_tsv_file(input: &Path, output: &Path) -> Result<()> {
-    if output.try_exists()? {
-        return Err(format!("Output already exists: {}", output.display()).into());
-    }
     let reader = crate::input::open(input)?;
     let parent = output
         .parent()
@@ -88,7 +85,7 @@ pub fn export_tsv_file(input: &Path, output: &Path) -> Result<()> {
     export_tsv(reader, &mut writer)?;
     writer.flush()?;
     drop(writer);
-    fs::hard_link(artifact, output)?;
+    fs::rename(artifact, output)?;
     Ok(())
 }
 
