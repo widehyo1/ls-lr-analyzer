@@ -331,13 +331,20 @@ ls-lr-analyzer report --input-format parquet --duckdb-memory-limit 256MiB snapsh
 Sizes are positive integers with `B`, `KiB`, `MiB`, `GiB`, `KB`, `MB`, or `GB` units.
 The option is rejected for paths that do not use DuckDB. It is not an RSS limit:
 vectors and other engine allocations can exist outside the buffer manager.
-Every DuckDB child, including capability probes, receives a Linux `RLIMIT_AS`
-ceiling of `1 GiB + 4 * memory_limit`, or any lower inherited address-space limit.
-This also bounds allocations outside DuckDB's buffer manager. It limits virtual
-address space, not a reservation of that much RAM. DuckDB execution currently
-requires Linux; unsupported platforms fail rather than silently running without
-the guard. A too-small budget or ceiling can fail the export cleanly. The
-program never raises the configured budget automatically.
+Every database child, including capability probes, is bounded outside the
+engine's buffer manager:
+- On Linux, children receive a kernel `RLIMIT_AS` ceiling of
+  `1 GiB + 4 * memory_limit` (or any lower inherited address-space limit). It
+  limits virtual address space, not a reservation of that much RAM.
+- On macOS (where XNU does not enforce `RLIMIT_AS`), children disable core dumps
+  (`RLIMIT_CORE = 0`) and run under a `proc_pid_rusage` (`ri_phys_footprint`)
+  watchdog with a ceiling of `256 MiB + 4 * memory_limit`, terminating the child
+  with `SIGKILL` on breach. Because this is a polling watchdog rather than a
+  synchronous kernel limit, brief allocation spikes between poll intervals may
+  not be caught instantaneously.
+- Other unsupported platforms fail rather than silently running without a guard.
+A too-small budget or ceiling can fail the export cleanly. The program never
+raises the configured budget automatically.
 SQLite export uses temporary SQL and a staged database; Parquet uses a staged
 hex-encoded TSV and Parquet file beside the destination. Allow disk space for
 these intermediate files. The

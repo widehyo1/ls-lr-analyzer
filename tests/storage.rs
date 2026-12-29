@@ -44,10 +44,15 @@ fn parquet_uses_memory_bulk_import_and_preserves_empty_and_special_cells() {
     let wrapper = dir.0.join("duckdb-wrapper");
     let log = dir.0.join("arguments");
     let limits = dir.0.join("limits");
+    let limit_cmd = if cfg!(target_os = "linux") {
+        "ulimit -v"
+    } else {
+        "ulimit -c"
+    };
     fs::write(
         &wrapper,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nulimit -v >> '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n{limit_cmd} >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             limits.display(),
             binary.display()
@@ -125,10 +130,13 @@ fn parquet_uses_memory_bulk_import_and_preserves_empty_and_special_cells() {
     assert!(commands.contains("memory_limit='134217728B'"));
     assert!(commands.contains("memory_limit='268435456B'"));
     let limits = fs::read_to_string(limits).unwrap();
+    #[cfg(target_os = "linux")]
     assert!(limits.lines().all(|line| {
         line.parse::<u64>()
             .is_ok_and(|n| n > 0 && n <= 2 * 1024 * 1024)
     }));
+    #[cfg(target_os = "macos")]
+    assert!(limits.lines().all(|line| line.trim() == "0"));
 }
 
 #[cfg(all(unix, feature = "parquet"))]
@@ -235,7 +243,7 @@ fn insufficient_duckdb_budget_does_not_publish_partial_output() {
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
 }
 
-#[cfg(all(target_os = "linux", feature = "parquet"))]
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "parquet"))]
 #[test]
 fn malformed_stdin_after_a_completed_batch_removes_all_staging() {
     use std::io::Write;
@@ -312,7 +320,66 @@ fn duckdb_child_address_space_is_enforced_outside_the_buffer_manager() {
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
 }
 
-#[cfg(all(target_os = "linux", feature = "parquet"))]
+#[cfg(all(target_os = "macos", feature = "parquet"))]
+#[test]
+fn duckdb_child_phys_footprint_is_enforced_outside_the_buffer_manager() {
+    use std::os::unix::fs::PermissionsExt;
+    if Command::new("python3").arg("--version").output().is_err() {
+        return;
+    }
+    let dir = TestDir::new();
+    let backend = dir.0.join("allocate-phys-footprint");
+    // Dirty 320 MiB of physical memory, exceeding the macOS watchdog ceiling
+    // of 256 MiB + 4 * 1 MiB = 260 MiB.
+    fs::write(
+        &backend,
+        "#!/usr/bin/env python3\nimport time\nchunks = []\nfor _ in range(32):\n    chunks.append(bytearray(10 * 1024 * 1024))\n    chunks[-1][::4096] = b'x' * (len(chunks[-1]) // 4096)\n    time.sleep(0.02)\ntime.sleep(1)\nprint(42)\n",
+    )
+    .unwrap();
+    fs::set_permissions(&backend, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = dir.0.join("failed.parquet");
+    let result = Command::new(env!("CARGO_BIN_EXE_ls-lr-analyzer"))
+        .args([
+            "export",
+            "--format",
+            "parquet",
+            "--duckdb-memory-limit",
+            "1MiB",
+            "--duckdb-bin",
+        ])
+        .arg(&backend)
+        .arg("--output")
+        .arg(&output)
+        .arg(fixture())
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("exceeded macOS phys_footprint limit")
+    );
+    assert!(!output.exists());
+    let result = Command::new(env!("CARGO_BIN_EXE_ls-lr-analyzer"))
+        .args([
+            "report",
+            "--input-format",
+            "parquet",
+            "--duckdb-memory-limit",
+            "1MiB",
+            "--duckdb-bin",
+        ])
+        .arg(&backend)
+        .arg(fixture())
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("exceeded macOS phys_footprint limit")
+    );
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "parquet"))]
 #[test]
 fn successful_client_status_with_incomplete_rows_is_rejected() {
     use std::os::unix::fs::PermissionsExt;

@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 
 use super::temp::Staging;
 use super::{EXPORT_COLUMNS, export_rows};
@@ -31,7 +31,10 @@ fn diagnostic(path: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&bytes).trim().into())
 }
 
-fn execute(mut command: Command, directory: &Path) -> Result<(ExitStatus, String, String)> {
+fn execute(
+    mut command: super::guard::GuardedCommand,
+    directory: &Path,
+) -> Result<(ExitStatus, String, String)> {
     let stdout = directory.join("client.stdout");
     let stderr = directory.join("client.stderr");
     let status = command

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.9
+
+- Support macOS database client execution with `RLIMIT_CORE = 0` and a `proc_pid_rusage` (`ri_phys_footprint`) watchdog (`256 MiB + 4 * memory_limit`) instead of failing with the Linux-only `RLIMIT_AS` error.
+- Add macOS `phys_footprint` enforcement integration test and enable staging/incomplete-row regression tests on macOS.
+- Document Linux (`RLIMIT_AS`) and macOS (`proc_pid_rusage` watchdog) memory guard behavior in `README.md`.
+
 ## 0.1.8
 
 - Overwrite existing TSV, SQLite, and Parquet export output files by default.
